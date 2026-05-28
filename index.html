@@ -1,0 +1,1397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TOONIFY — Live Face Caricature Studio</title>
+<script defer src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:ital,wght@0,400;0,700;0,900;1,400&display=swap');
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg:       #fef9f0;
+  --ink:      #1a0a00;
+  --red:      #e8001a;
+  --blue:     #003ce8;
+  --yellow:   #ffe600;
+  --cyan:     #00ccee;
+  --panel:    #fff8e8;
+  --border:   3px solid var(--ink);
+}
+
+html, body { height: 100%; overflow: hidden; background: var(--bg); }
+
+body {
+  font-family: 'Nunito', sans-serif;
+  color: var(--ink);
+  display: grid;
+  grid-template-rows: 64px 1fr;
+  height: 100vh;
+}
+
+/* ── Ben-Day dot bg ──────────────────────────── */
+body::before {
+  content: '';
+  position: fixed; inset: 0;
+  background-image: radial-gradient(circle, rgba(0,0,0,0.1) 1.5px, transparent 1.5px);
+  background-size: 14px 14px;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* ── HEADER ──────────────────────────────────── */
+header {
+  position: relative; z-index: 50;
+  background: var(--ink);
+  display: flex; align-items: center;
+  justify-content: space-between;
+  padding: 0 1.4rem;
+  border-bottom: 4px solid var(--yellow);
+  box-shadow: 0 4px 0 rgba(0,0,0,0.3);
+}
+
+.logo {
+  font-family: 'Lilita One', cursive;
+  font-size: 2rem;
+  letter-spacing: 0.06em;
+  color: var(--yellow);
+  text-shadow: 3px 3px 0 var(--red), 6px 6px 0 rgba(0,0,0,0.3);
+}
+
+.header-center {
+  font-family: 'Lilita One', cursive;
+  font-size: 0.65rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: rgba(255,255,255,0.4);
+}
+
+.header-right { display: flex; align-items: center; gap: 10px; }
+
+.badge {
+  font-family: 'Nunito', sans-serif;
+  font-weight: 900;
+  font-size: 0.52rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  padding: 5px 12px;
+  border: 2px solid #2a2a2a;
+  color: #444;
+  display: flex; align-items: center; gap: 5px;
+}
+.badge .pip { width: 7px; height: 7px; border-radius: 50%; background: #333; }
+.badge.on { color: var(--yellow); border-color: rgba(255,230,0,0.5); }
+.badge.on .pip { background: var(--yellow); box-shadow: 0 0 10px var(--yellow); animation: blink 1s ease-in-out infinite; }
+@keyframes blink { 0%,100%{opacity:1}50%{opacity:0.2} }
+
+/* ── MAIN LAYOUT ─────────────────────────────── */
+.app {
+  position: relative; z-index: 1;
+  display: grid;
+  grid-template-columns: 280px 1fr 240px;
+  overflow: hidden;
+}
+
+/* ── LEFT PANEL ──────────────────────────────── */
+.left-panel {
+  background: var(--panel);
+  border-right: var(--border);
+  display: flex; flex-direction: column;
+  overflow-y: auto; overflow-x: hidden;
+}
+.left-panel::-webkit-scrollbar { width: 4px; }
+.left-panel::-webkit-scrollbar-thumb { background: var(--ink); }
+
+/* ── SECTION BLOCKS ──────────────────────────── */
+.psec {
+  padding: 12px 14px;
+  border-bottom: var(--border);
+}
+
+.psec-title {
+  font-family: 'Lilita One', cursive;
+  font-size: 1rem;
+  letter-spacing: 0.06em;
+  color: var(--ink);
+  margin-bottom: 10px;
+  display: flex; align-items: center; gap: 8px;
+}
+.psec-title .dot {
+  width: 14px; height: 14px;
+  border-radius: 50%;
+  border: 2px solid var(--ink);
+  flex-shrink: 0;
+}
+
+/* ── DIAL KNOBS ──────────────────────────────── */
+.dial-grid { display: flex; flex-direction: column; gap: 10px; }
+
+.dial-row {
+  display: flex; flex-direction: column; gap: 4px;
+}
+
+.dial-header {
+  display: flex; justify-content: space-between; align-items: baseline;
+}
+
+.dial-name {
+  font-weight: 900;
+  font-size: 0.65rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+
+.dial-val {
+  font-family: 'Lilita One', cursive;
+  font-size: 0.85rem;
+  color: var(--red);
+  min-width: 32px;
+  text-align: right;
+}
+
+.dial-track {
+  height: 10px;
+  background: rgba(0,0,0,0.06);
+  border: 2px solid var(--ink);
+  border-radius: 0;
+  overflow: visible;
+  position: relative;
+}
+
+.dial-fill {
+  height: 100%;
+  border-right: 2px solid var(--ink);
+  transition: width 0.1s ease;
+}
+
+input[type=range] {
+  position: absolute;
+  inset: 0;
+  -webkit-appearance: none;
+  background: transparent;
+  width: 100%;
+  margin: 0;
+  cursor: pointer;
+  height: 100%;
+}
+
+input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px; height: 22px;
+  background: var(--ink);
+  border-radius: 0;
+  cursor: grab;
+  margin-top: -6px;
+  box-shadow: 2px 2px 0 rgba(0,0,0,0.4);
+}
+
+input[type=range]::-webkit-slider-runnable-track { height: 10px; }
+
+/* ── PRESET BUTTONS ──────────────────────────── */
+.preset-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+
+.preset-btn {
+  font-family: 'Lilita One', cursive;
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  border: 2.5px solid var(--ink);
+  background: var(--bg);
+  color: var(--ink);
+  padding: 8px 6px;
+  cursor: pointer;
+  text-align: center;
+  transition: all 0.1s;
+  box-shadow: 3px 3px 0 var(--ink);
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+}
+.preset-btn .pi { font-size: 1.2rem; }
+.preset-btn:hover {
+  background: var(--yellow);
+  transform: translate(-1px,-1px);
+  box-shadow: 4px 4px 0 var(--ink);
+}
+.preset-btn:active { transform: translate(2px,2px); box-shadow: 1px 1px 0 var(--ink); }
+
+/* ── TOGGLES ─────────────────────────────────── */
+.toggle-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+
+.tog {
+  font-family: 'Nunito', sans-serif;
+  font-weight: 900;
+  font-size: 0.52rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border: 2px solid var(--ink);
+  background: transparent;
+  color: var(--ink);
+  padding: 7px 6px;
+  cursor: pointer;
+  transition: all 0.1s;
+  display: flex; align-items: center; justify-content: center; gap: 4px;
+}
+.tog:hover { background: rgba(0,0,0,0.06); }
+.tog.on { background: var(--ink); color: var(--yellow); }
+
+/* ── CENTER: CANVAS ──────────────────────────── */
+.canvas-section {
+  position: relative;
+  background: var(--bg);
+  overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+  border-left: var(--border);
+  border-right: var(--border);
+}
+
+/* Comic panel border */
+.canvas-section::before {
+  content: '';
+  position: absolute; inset: 8px;
+  border: 4px solid var(--ink);
+  pointer-events: none;
+  z-index: 5;
+  box-shadow: 4px 4px 0 rgba(0,0,0,0.25);
+}
+
+/* Speech bubble for no-face */
+.no-face-bubble {
+  position: absolute;
+  top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  background: white;
+  border: 3px solid var(--ink);
+  border-radius: 20px;
+  padding: 18px 24px;
+  font-family: 'Lilita One', cursive;
+  font-size: 1rem;
+  letter-spacing: 0.04em;
+  color: var(--ink);
+  text-align: center;
+  line-height: 1.5;
+  box-shadow: 5px 5px 0 var(--ink);
+  z-index: 6;
+  opacity: 0;
+  transition: opacity 0.3s;
+  pointer-events: none;
+}
+.no-face-bubble::after {
+  content: '';
+  position: absolute;
+  bottom: -16px; left: 50%;
+  transform: translateX(-50%);
+  border: 8px solid transparent;
+  border-top-color: var(--ink);
+}
+.no-face-bubble::before {
+  content: '';
+  position: absolute;
+  bottom: -10px; left: 50%;
+  transform: translateX(-50%);
+  border: 7px solid transparent;
+  border-top-color: white;
+  z-index: 1;
+}
+.no-face-bubble.show { opacity: 1; }
+
+/* Main output canvas */
+canvas#output {
+  max-width: 100%;
+  max-height: 100%;
+  display: block;
+  image-rendering: pixelated;
+  border: none;
+}
+
+/* Hidden video + scratch canvas */
+video { display: none; }
+canvas#scratch { display: none; }
+
+/* HUD on canvas */
+.canvas-hud {
+  position: absolute;
+  top: 20px; left: 24px;
+  z-index: 4; pointer-events: none;
+}
+.hud-tag {
+  font-family: 'Lilita One', cursive;
+  font-size: 0.65rem;
+  letter-spacing: 0.12em;
+  color: rgba(26,10,0,0.3);
+}
+
+/* Speed lines effect overlay */
+.speed-lines {
+  position: absolute; inset: 8px;
+  pointer-events: none; z-index: 3;
+  opacity: 0;
+  transition: opacity 0.2s;
+  background: radial-gradient(ellipse 50% 50% at 50% 50%,
+    transparent 30%,
+    rgba(255,255,255,0) 30%
+  );
+}
+
+/* Loading */
+#loading {
+  position: fixed; inset: 0;
+  background: var(--ink);
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  gap: 1.4rem; z-index: 999;
+  transition: opacity 0.7s;
+}
+#loading.gone { opacity: 0; pointer-events: none; }
+
+.load-logo {
+  font-family: 'Lilita One', cursive;
+  font-size: 3.5rem;
+  color: var(--yellow);
+  text-shadow: 4px 4px 0 var(--red), 8px 8px 0 rgba(0,0,0,0.3);
+  letter-spacing: 0.06em;
+  animation: logo-bounce 0.6s ease-in-out infinite alternate;
+}
+@keyframes logo-bounce { from{transform:translateY(0)} to{transform:translateY(-6px)} }
+
+.load-msg {
+  font-weight: 900;
+  font-size: 0.6rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: rgba(255,255,255,0.4);
+}
+.load-bar { width: 220px; height: 8px; background: rgba(255,255,255,0.1); border: 2px solid rgba(255,255,255,0.2); }
+.load-fill { height: 100%; background: var(--yellow); width: 0%; animation: lf 2.5s ease forwards; }
+@keyframes lf { to { width: 100%; } }
+
+/* ── RIGHT PANEL ─────────────────────────────── */
+.right-panel {
+  background: var(--panel);
+  border-left: var(--border);
+  display: flex; flex-direction: column;
+  overflow-y: auto;
+}
+
+/* Export card */
+.export-card {
+  padding: 14px;
+  border-bottom: var(--border);
+  flex-shrink: 0;
+}
+
+.export-title {
+  font-family: 'Lilita One', cursive;
+  font-size: 1.1rem;
+  color: var(--ink);
+  margin-bottom: 10px;
+}
+
+.export-preview {
+  width: 100%;
+  height: 120px;
+  border: 2.5px solid var(--ink);
+  background: #eee;
+  box-shadow: 4px 4px 0 var(--ink);
+  overflow: hidden;
+  margin-bottom: 10px;
+  display: flex; align-items: center; justify-content: center;
+}
+.export-preview canvas {
+  max-width: 100%; max-height: 100%;
+  display: block;
+}
+
+.export-btns { display: flex; flex-direction: column; gap: 6px; }
+
+.exp-btn {
+  font-family: 'Lilita One', cursive;
+  font-size: 0.8rem;
+  letter-spacing: 0.06em;
+  border: 2.5px solid var(--ink);
+  background: var(--bg);
+  color: var(--ink);
+  padding: 9px 12px;
+  cursor: pointer;
+  box-shadow: 3px 3px 0 var(--ink);
+  text-align: center;
+  transition: all 0.1s;
+}
+.exp-btn:hover { background: var(--yellow); transform: translate(-1px,-1px); box-shadow: 4px 4px 0 var(--ink); }
+.exp-btn:active { transform: translate(2px,2px); box-shadow: 1px 1px 0 var(--ink); }
+.exp-btn.primary { background: var(--red); color: white; }
+.exp-btn.primary:hover { background: #cc0015; }
+
+/* Face stats */
+.face-stats {
+  padding: 14px;
+  border-bottom: var(--border);
+  flex-shrink: 0;
+}
+
+.stats-title {
+  font-family: 'Lilita One', cursive;
+  font-size: 0.95rem;
+  color: var(--ink);
+  margin-bottom: 8px;
+}
+
+.stat-list { display: flex; flex-direction: column; gap: 5px; }
+
+.stat-item {
+  display: flex; justify-content: space-between;
+  font-size: 0.58rem; font-weight: 700;
+  letter-spacing: 0.06em; text-transform: uppercase;
+}
+.stat-label { color: var(--ink); opacity: 0.5; }
+.stat-value {
+  font-family: 'Lilita One', cursive;
+  font-size: 0.75rem;
+  color: var(--blue);
+}
+
+/* Art style card */
+.style-card {
+  padding: 14px;
+  border-bottom: var(--border);
+}
+
+.style-title { font-family: 'Lilita One', cursive; font-size: 0.95rem; color: var(--ink); margin-bottom: 8px; }
+
+.bg-grid { display: grid; grid-template-columns: repeat(4,1fr); gap: 5px; margin-bottom: 8px; }
+
+.bg-dot {
+  aspect-ratio: 1;
+  border: 2px solid var(--ink);
+  cursor: pointer;
+  transition: all 0.1s;
+  box-shadow: 2px 2px 0 var(--ink);
+}
+.bg-dot:hover, .bg-dot.active { box-shadow: 0 0 0 3px var(--ink); transform: scale(1.05); }
+
+/* Tip card */
+.tip-card {
+  padding: 14px;
+  flex: 1;
+}
+
+.tip-title { font-family: 'Lilita One', cursive; font-size: 0.95rem; color: var(--ink); margin-bottom: 8px; }
+
+.tip-bubble {
+  background: white;
+  border: 2.5px solid var(--ink);
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.6;
+  color: var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
+  margin-bottom: 6px;
+}
+</style>
+</head>
+<body>
+
+<div id="loading">
+  <div class="load-logo">TOONIFY!</div>
+  <div class="load-msg" id="load-msg">Loading face detection…</div>
+  <div class="load-bar"><div class="load-fill"></div></div>
+</div>
+
+<header>
+  <div class="logo">TOONIFY!</div>
+  <div class="header-center">Live Face Caricature Studio</div>
+  <div class="header-right">
+    <div class="badge" id="badge-cam"><div class="pip"></div><span id="badge-cam-txt">Loading</span></div>
+    <div class="badge" id="badge-face"><div class="pip"></div><span id="badge-face-txt">No Face</span></div>
+  </div>
+</header>
+
+<div class="app">
+
+  <!-- LEFT: Warp Controls -->
+  <div class="left-panel">
+
+    <!-- Presets -->
+    <div class="psec">
+      <div class="psec-title"><div class="dot" style="background:var(--red)"></div>Presets</div>
+      <div class="preset-grid" id="preset-grid">
+        <button class="preset-btn" data-preset="bighead">
+          <span class="pi">🗣️</span>Big Head
+        </button>
+        <button class="preset-btn" data-preset="buggy">
+          <span class="pi">👀</span>Bug Eyes
+        </button>
+        <button class="preset-btn" data-preset="stretch">
+          <span class="pi">🧹</span>Stretch
+        </button>
+        <button class="preset-btn" data-preset="chipmunk">
+          <span class="pi">🐹</span>Chipmunk
+        </button>
+        <button class="preset-btn" data-preset="alien">
+          <span class="pi">👽</span>Alien
+        </button>
+        <button class="preset-btn" data-preset="toon">
+          <span class="pi">🤡</span>Classic
+        </button>
+        <button class="preset-btn" data-preset="subtle">
+          <span class="pi">✏️</span>Subtle
+        </button>
+        <button class="preset-btn" data-preset="reset">
+          <span class="pi">↩️</span>Reset
+        </button>
+      </div>
+    </div>
+
+    <!-- Head warps -->
+    <div class="psec">
+      <div class="psec-title"><div class="dot" style="background:var(--blue)"></div>Head Shape</div>
+      <div class="dial-grid" id="dials-head">
+        <!-- injected by JS -->
+      </div>
+    </div>
+
+    <!-- Feature warps -->
+    <div class="psec">
+      <div class="psec-title"><div class="dot" style="background:var(--yellow)"></div>Features</div>
+      <div class="dial-grid" id="dials-features">
+        <!-- injected by JS -->
+      </div>
+    </div>
+
+    <!-- Style toggles -->
+    <div class="psec">
+      <div class="psec-title"><div class="dot" style="background:var(--cyan)"></div>Effects</div>
+      <div class="toggle-grid">
+        <button class="tog on"  id="tog-outline">✏ Outline</button>
+        <button class="tog"     id="tog-halftone">◉ Halftone</button>
+        <button class="tog on"  id="tog-color">🎨 Color</button>
+        <button class="tog"     id="tog-sketch">✏ Sketch</button>
+        <button class="tog"     id="tog-comic">💬 Comic</button>
+        <button class="tog on"  id="tog-mirror">↔ Mirror</button>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- CENTER: Live output -->
+  <div class="canvas-section">
+    <video id="video" autoplay muted playsinline></video>
+    <canvas id="scratch"></canvas>
+    <canvas id="output"></canvas>
+
+    <div class="canvas-hud">
+      <div class="hud-tag" id="hud-tag">TOONIFY STUDIO</div>
+    </div>
+
+    <div class="no-face-bubble" id="no-face-bubble">
+      🎭 SHOW YOUR<br>FACE TO THE<br>CAMERA!
+    </div>
+  </div>
+
+  <!-- RIGHT: Export + info -->
+  <div class="right-panel">
+
+    <!-- Export -->
+    <div class="export-card">
+      <div class="export-title">🖼 Export Art</div>
+      <div class="export-preview" id="export-preview">
+        <canvas id="thumb-canvas" width="200" height="150"></canvas>
+      </div>
+      <div class="export-btns">
+        <button class="exp-btn primary" id="btn-snap">📷 Capture Caricature</button>
+        <button class="exp-btn" id="btn-save">💾 Save as PNG</button>
+        <button class="exp-btn" id="btn-poster">🖨 Art Print (A4)</button>
+      </div>
+    </div>
+
+    <!-- Live stats -->
+    <div class="face-stats">
+      <div class="stats-title">📐 Face Stats</div>
+      <div class="stat-list">
+        <div class="stat-item"><span class="stat-label">Confidence</span><span class="stat-value" id="sv-conf">–</span></div>
+        <div class="stat-item"><span class="stat-label">Face Width</span><span class="stat-value" id="sv-fw">–</span></div>
+        <div class="stat-item"><span class="stat-label">Face Height</span><span class="stat-value" id="sv-fh">–</span></div>
+        <div class="stat-item"><span class="stat-label">Eye Width</span><span class="stat-value" id="sv-ew">–</span></div>
+        <div class="stat-item"><span class="stat-label">Mouth W</span><span class="stat-value" id="sv-mw">–</span></div>
+        <div class="stat-item"><span class="stat-label">FPS</span><span class="stat-value" id="sv-fps">–</span></div>
+      </div>
+    </div>
+
+    <!-- Background picker -->
+    <div class="style-card">
+      <div class="style-title">🎨 Background</div>
+      <div class="bg-grid" id="bg-grid">
+        <div class="bg-dot active" data-bg="cam" style="background:linear-gradient(135deg,#888,#444)" title="Camera feed"></div>
+        <div class="bg-dot" data-bg="white" style="background:#ffffff" title="White"></div>
+        <div class="bg-dot" data-bg="yellow" style="background:#ffe600" title="Yellow"></div>
+        <div class="bg-dot" data-bg="cyan" style="background:#00ccee" title="Cyan"></div>
+        <div class="bg-dot" data-bg="red" style="background:#e8001a" title="Red"></div>
+        <div class="bg-dot" data-bg="blue" style="background:#003ce8" title="Blue"></div>
+        <div class="bg-dot" data-bg="dots" style="background:radial-gradient(#000 1.5px,#fff 1.5px) 0 0/8px 8px" title="Dots"></div>
+        <div class="bg-dot" data-bg="halftone" style="background:radial-gradient(#e8001a 2px,#fef9f0 2px) 0 0/10px 10px" title="Halftone"></div>
+      </div>
+    </div>
+
+    <!-- Tips -->
+    <div class="tip-card">
+      <div class="tip-title">💡 Tips</div>
+      <div class="tip-bubble">
+        Move closer for bigger warps. Good lighting = better tracking!
+      </div>
+      <div class="tip-bubble">
+        Try <strong>Chipmunk</strong> preset then open your mouth wide for maximum cartoon effect!
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+// ══════════════════════════════════════════════════════
+// WARP DIAL DEFINITIONS
+// ══════════════════════════════════════════════════════
+const HEAD_DIALS = [
+  { id:'head-scale',    name:'Head Scale',    min:50,  max:200, val:100, color:'#003ce8' },
+  { id:'forehead',      name:'Forehead',      min:-80, max:120, val:0,   color:'#003ce8' },
+  { id:'chin',          name:'Chin',          min:-80, max:120, val:0,   color:'#003ce8' },
+  { id:'cheeks',        name:'Cheeks',        min:-60, max:120, val:0,   color:'#003ce8' },
+  { id:'face-squeeze',  name:'Face Squeeze',  min:-80, max:100, val:0,   color:'#003ce8' },
+];
+
+const FEATURE_DIALS = [
+  { id:'eye-scale',     name:'Eye Scale',     min:50,  max:400, val:100, color:'#e8001a' },
+  { id:'eye-spacing',   name:'Eye Spacing',   min:-60, max:100, val:0,   color:'#e8001a' },
+  { id:'eye-height',    name:'Eye Height',    min:-50, max:60,  val:0,   color:'#e8001a' },
+  { id:'nose-scale',    name:'Nose Scale',    min:20,  max:300, val:100, color:'#ffe600' },
+  { id:'nose-height',   name:'Nose Height',   min:-60, max:60,  val:0,   color:'#ffe600' },
+  { id:'mouth-scale',   name:'Mouth Scale',   min:20,  max:300, val:100, color:'#00ccee' },
+  { id:'mouth-height',  name:'Mouth Height',  min:-60, max:80,  val:0,   color:'#00ccee' },
+  { id:'ear-scale',     name:'Ear Scale',     min:20,  max:300, val:100, color:'#e8001a' },
+];
+
+// ══════════════════════════════════════════════════════
+// STATE
+// ══════════════════════════════════════════════════════
+const cfg = {
+  dials: {},
+  showOutline: true,
+  halftone: false,
+  showColor: true,
+  sketch: false,
+  comic: false,
+  mirrored: true,
+  background: 'cam',
+};
+
+// Init dial values
+[...HEAD_DIALS, ...FEATURE_DIALS].forEach(d => { cfg.dials[d.id] = d.val; });
+
+const perf = { fps:0, frames:0, last:performance.now() };
+let lastDet = null;
+let detFrame = 0;
+let capturedFrame = null;
+
+// ══════════════════════════════════════════════════════
+// BUILD DIALS UI
+// ══════════════════════════════════════════════════════
+function buildDials(dials, containerId) {
+  const container = document.getElementById(containerId);
+  dials.forEach(d => {
+    const range = d.max - d.min;
+    const pct = ((d.val - d.min) / range) * 100;
+
+    container.innerHTML += `
+      <div class="dial-row">
+        <div class="dial-header">
+          <div class="dial-name">${d.name}</div>
+          <div class="dial-val" id="dv-${d.id}">${d.val}</div>
+        </div>
+        <div class="dial-track">
+          <div class="dial-fill" id="df-${d.id}" style="width:${pct}%;background:${d.color}"></div>
+          <input type="range" id="dr-${d.id}"
+            min="${d.min}" max="${d.max}" value="${d.val}"
+            data-dial="${d.id}">
+        </div>
+      </div>`;
+  });
+
+  container.addEventListener('input', e => {
+    const input = e.target;
+    if (!input.dataset.dial) return;
+    const id = input.dataset.dial;
+    const val = +input.value;
+    cfg.dials[id] = val;
+    document.getElementById(`dv-${id}`).textContent = val;
+    const dial = [...HEAD_DIALS,...FEATURE_DIALS].find(d=>d.id===id);
+    if (dial) {
+      const pct = ((val - dial.min) / (dial.max - dial.min)) * 100;
+      document.getElementById(`df-${id}`).style.width = `${pct}%`;
+    }
+  });
+}
+
+buildDials(HEAD_DIALS, 'dials-head');
+buildDials(FEATURE_DIALS, 'dials-features');
+
+// ══════════════════════════════════════════════════════
+// PRESETS
+// ══════════════════════════════════════════════════════
+const PRESETS = {
+  bighead:  { 'head-scale':170, 'forehead':80, 'chin':30, 'cheeks':0, 'eye-scale':130, 'mouth-scale':120, 'nose-scale':90 },
+  buggy:    { 'head-scale':110, 'eye-scale':350, 'eye-spacing':40, 'eye-height':-20, 'nose-scale':60, 'mouth-scale':80 },
+  stretch:  { 'head-scale':100, 'forehead':100, 'chin':100, 'face-squeeze':-60, 'eye-scale':90, 'eye-spacing':-30 },
+  chipmunk: { 'head-scale':120, 'cheeks':110, 'chin':-30, 'mouth-scale':180, 'nose-scale':80, 'eye-scale':110 },
+  alien:    { 'head-scale':140, 'forehead':110, 'chin':-50, 'face-squeeze':-50, 'eye-scale':280, 'eye-spacing':60, 'nose-scale':40, 'mouth-scale':60 },
+  toon:     { 'head-scale':130, 'forehead':60, 'chin':40, 'cheeks':50, 'eye-scale':180, 'nose-scale':80, 'mouth-scale':150, 'ear-scale':180 },
+  subtle:   { 'head-scale':108, 'forehead':20, 'chin':15, 'eye-scale':130, 'nose-scale':85, 'mouth-scale':115 },
+  reset:    { 'head-scale':100, 'forehead':0, 'chin':0, 'cheeks':0, 'face-squeeze':0, 'eye-scale':100, 'eye-spacing':0, 'eye-height':0, 'nose-scale':100, 'nose-height':0, 'mouth-scale':100, 'mouth-height':0, 'ear-scale':100 },
+};
+
+document.getElementById('preset-grid').addEventListener('click', e => {
+  const btn = e.target.closest('.preset-btn');
+  if (!btn) return;
+  const preset = PRESETS[btn.dataset.preset];
+  if (!preset) return;
+  Object.entries(preset).forEach(([id, val]) => {
+    cfg.dials[id] = val;
+    const input = document.getElementById(`dr-${id}`);
+    const valEl = document.getElementById(`dv-${id}`);
+    const fillEl = document.getElementById(`df-${id}`);
+    if (input) {
+      input.value = val;
+      if (valEl) valEl.textContent = val;
+      const dial = [...HEAD_DIALS,...FEATURE_DIALS].find(d=>d.id===id);
+      if (dial && fillEl) {
+        const pct = ((val - dial.min) / (dial.max - dial.min)) * 100;
+        fillEl.style.width = `${pct}%`;
+      }
+    }
+  });
+});
+
+// ══════════════════════════════════════════════════════
+// TOGGLES
+// ══════════════════════════════════════════════════════
+function mkTog(id, key) {
+  document.getElementById(id).addEventListener('click', function() {
+    cfg[key] = !cfg[key];
+    this.classList.toggle('on', cfg[key]);
+  });
+}
+mkTog('tog-outline', 'showOutline');
+mkTog('tog-halftone', 'halftone');
+mkTog('tog-color', 'showColor');
+mkTog('tog-sketch', 'sketch');
+mkTog('tog-comic', 'comic');
+mkTog('tog-mirror', 'mirrored');
+
+// Background
+document.getElementById('bg-grid').addEventListener('click', e => {
+  const dot = e.target.closest('.bg-dot');
+  if (!dot) return;
+  document.querySelectorAll('.bg-dot').forEach(d => d.classList.remove('active'));
+  dot.classList.add('active');
+  cfg.background = dot.dataset.bg;
+});
+
+// ══════════════════════════════════════════════════════
+// CANVAS + VIDEO ELEMENTS
+// ══════════════════════════════════════════════════════
+const video    = document.getElementById('video');
+const scratch  = document.getElementById('scratch');
+const output   = document.getElementById('output');
+const thumbCvs = document.getElementById('thumb-canvas');
+
+const sCtx = scratch.getContext('2d');
+const oCtx = output.getContext('2d');
+const tCtx = thumbCvs.getContext('2d');
+
+// ══════════════════════════════════════════════════════
+// FACE-API INIT
+// ══════════════════════════════════════════════════════
+const MODEL_URL = 'https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/weights';
+
+async function initFaceApi() {
+  document.getElementById('load-msg').textContent = 'Loading face detector…';
+  await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
+  document.getElementById('load-msg').textContent = 'Loading landmarks…';
+  await faceapi.nets.faceLandmark68TinyNet.loadFromUri(MODEL_URL);
+}
+
+async function startCamera() {
+  document.getElementById('load-msg').textContent = 'Starting camera…';
+  const stream = await navigator.mediaDevices.getUserMedia({
+    video: { width: { ideal: 1280 }, height: { ideal: 720 } }
+  });
+  video.srcObject = stream;
+  await new Promise(r => video.onloadedmetadata = r);
+  video.play();
+  scratch.width = output.width = video.videoWidth;
+  scratch.height = output.height = video.videoHeight;
+}
+
+// ══════════════════════════════════════════════════════
+// WARP ENGINE — The core caricature distortion
+// ══════════════════════════════════════════════════════
+
+// Mesh-warp: for each output pixel, calculate source pixel with displacement
+function applyWarpMesh(srcData, W, H, warpMap) {
+  const dst = new ImageData(W, H);
+  const sd = srcData.data, dd = dst.data;
+
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      // Get displacement for this pixel
+      const { dx, dy } = warpMap[i] || { dx:0, dy:0 };
+      const sx = Math.max(0, Math.min(W-1, Math.round(x + dx)));
+      const sy = Math.max(0, Math.min(H-1, Math.round(y + dy)));
+      const si = sy * W + sx;
+      const di = i * 4;
+      dd[di]   = sd[si*4];
+      dd[di+1] = sd[si*4+1];
+      dd[di+2] = sd[si*4+2];
+      dd[di+3] = sd[si*4+3];
+    }
+  }
+  return dst;
+}
+
+// Radial bulge: pushes pixels away from center
+function radialBulge(map, W, H, cx, cy, radius, strength) {
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const dx = x - cx, dy = y - cy;
+      const dist = Math.sqrt(dx*dx + dy*dy);
+      if (dist < radius && dist > 0) {
+        const falloff = 1 - (dist/radius);
+        const push = strength * falloff * falloff;
+        const angle = Math.atan2(dy, dx);
+        const i = y*W+x;
+        if (!map[i]) map[i] = {dx:0,dy:0};
+        map[i].dx -= Math.cos(angle) * push;
+        map[i].dy -= Math.sin(angle) * push;
+      }
+    }
+  }
+}
+
+// Radial pinch: pulls pixels toward center
+function radialPinch(map, W, H, cx, cy, radius, strength) {
+  radialBulge(map, W, H, cx, cy, radius, -strength);
+}
+
+// Translate region: moves a region by dx/dy with soft edges
+function translateRegion(map, W, H, cx, cy, radius, tdx, tdy) {
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const dx = x - cx, dy = y - cy;
+      const dist = Math.sqrt(dx*dx + dy*dy);
+      if (dist < radius) {
+        const falloff = 1 - (dist/radius);
+        const smooth = falloff * falloff * (3 - 2*falloff); // smoothstep
+        const i = y*W+x;
+        if (!map[i]) map[i] = {dx:0,dy:0};
+        map[i].dx -= tdx * smooth;
+        map[i].dy -= tdy * smooth;
+      }
+    }
+  }
+}
+
+// Scale region: enlarges/shrinks from center
+function scaleRegion(map, W, H, cx, cy, radius, scale) {
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const dx = x - cx, dy = y - cy;
+      const dist = Math.sqrt(dx*dx + dy*dy);
+      if (dist < radius) {
+        const falloff = 1 - (dist/radius);
+        const smooth = falloff * falloff * (3 - 2*falloff);
+        const s = (scale - 1) * smooth;
+        const i = y*W+x;
+        if (!map[i]) map[i] = {dx:0,dy:0};
+        map[i].dx -= dx * s;
+        map[i].dy -= dy * s;
+      }
+    }
+  }
+}
+
+// ══════════════════════════════════════════════════════
+// BUILD WARP MAP FROM FACE LANDMARKS
+// ══════════════════════════════════════════════════════
+function buildWarpMap(lm, W, H) {
+  const map = new Array(W * H);
+  const d = cfg.dials;
+
+  // Helper: midpoint
+  const mid = (a, b) => ({ x:(lm[a].x+lm[b].x)/2, y:(lm[a].y+lm[b].y)/2 });
+  const midPts = pts => ({ x: pts.reduce((s,p)=>s+p.x,0)/pts.length, y: pts.reduce((s,p)=>s+p.y,0)/pts.length });
+
+  // Face bounding box
+  const faceBox = {
+    left: Math.min(...lm.map(p=>p.x)),
+    right: Math.max(...lm.map(p=>p.x)),
+    top: Math.min(...lm.map(p=>p.y)),
+    bottom: Math.max(...lm.map(p=>p.y)),
+  };
+  const faceW = faceBox.right - faceBox.left;
+  const faceH = faceBox.bottom - faceBox.top;
+  const faceCenter = { x:(faceBox.left+faceBox.right)/2, y:(faceBox.top+faceBox.bottom)/2 };
+
+  // Key face points
+  const leftEye   = midPts([lm[36],lm[37],lm[38],lm[39],lm[40],lm[41]]);
+  const rightEye  = midPts([lm[42],lm[43],lm[44],lm[45],lm[46],lm[47]]);
+  const eyeMid    = { x:(leftEye.x+rightEye.x)/2, y:(leftEye.y+rightEye.y)/2 };
+  const nose      = lm[30];
+  const noseTip   = lm[33];
+  const mouthMid  = midPts([lm[48],lm[49],lm[50],lm[51],lm[52],lm[53],lm[54],lm[55],lm[56],lm[57],lm[58],lm[59]]);
+  const leftEar   = lm[0];
+  const rightEar  = lm[16];
+  const foreheadY = faceBox.top + faceH * 0.05;
+  const foreheadC = { x: faceCenter.x, y: foreheadY };
+  const chinPt    = lm[8];
+  const leftCheek = lm[2];
+  const rightCheek= lm[14];
+
+  const eyeRadius  = faceW * 0.18;
+  const noseRadius = faceW * 0.20;
+  const mouthRadius= faceW * 0.22;
+  const earRadius  = faceW * 0.14;
+  const faceRadius = faceW * 0.55;
+
+  // ── APPLY WARPS ──
+
+  // 1. Head overall scale
+  const headScale = d['head-scale'] / 100;
+  if (Math.abs(headScale - 1) > 0.01) {
+    scaleRegion(map, W, H, faceCenter.x, faceCenter.y, faceRadius * 1.4, headScale);
+  }
+
+  // 2. Forehead push/pull (vertical translate of top half)
+  if (d['forehead'] !== 0) {
+    const foreStrength = d['forehead'] * 0.6;
+    translateRegion(map, W, H, foreheadC.x, foreheadC.y - faceH*0.1, faceW * 0.7, 0, -foreStrength);
+  }
+
+  // 3. Chin push/pull
+  if (d['chin'] !== 0) {
+    const chinStrength = d['chin'] * 0.6;
+    translateRegion(map, W, H, chinPt.x, chinPt.y, faceW * 0.5, 0, chinStrength);
+  }
+
+  // 4. Cheeks bulge/pinch
+  if (d['cheeks'] !== 0) {
+    const cheekStr = d['cheeks'] * 0.7;
+    if (cheekStr > 0) {
+      radialBulge(map, W, H, leftCheek.x,  leftCheek.y,  faceW*0.4, cheekStr);
+      radialBulge(map, W, H, rightCheek.x, rightCheek.y, faceW*0.4, cheekStr);
+    } else {
+      radialPinch(map, W, H, leftCheek.x,  leftCheek.y,  faceW*0.4, -cheekStr);
+      radialPinch(map, W, H, rightCheek.x, rightCheek.y, faceW*0.4, -cheekStr);
+    }
+  }
+
+  // 5. Face squeeze (horizontal)
+  if (d['face-squeeze'] !== 0) {
+    const squeezeStr = d['face-squeeze'] * 0.5;
+    // Push cheeks inward or outward
+    translateRegion(map, W, H, leftEar.x,   faceCenter.y, faceW*0.6, -squeezeStr, 0);
+    translateRegion(map, W, H, rightEar.x,  faceCenter.y, faceW*0.6,  squeezeStr, 0);
+  }
+
+  // 6. Eye scale
+  const eyeScale = d['eye-scale'] / 100;
+  if (Math.abs(eyeScale - 1) > 0.01) {
+    scaleRegion(map, W, H, leftEye.x,  leftEye.y,  eyeRadius * 1.5, eyeScale);
+    scaleRegion(map, W, H, rightEye.x, rightEye.y, eyeRadius * 1.5, eyeScale);
+  }
+
+  // 7. Eye spacing (move eyes apart/together)
+  if (d['eye-spacing'] !== 0) {
+    const espacing = d['eye-spacing'];
+    translateRegion(map, W, H, leftEye.x,  leftEye.y,  eyeRadius*2.5, -espacing * 0.6, 0);
+    translateRegion(map, W, H, rightEye.x, rightEye.y, eyeRadius*2.5,  espacing * 0.6, 0);
+  }
+
+  // 8. Eye height
+  if (d['eye-height'] !== 0) {
+    const eh = d['eye-height'] * 0.6;
+    translateRegion(map, W, H, leftEye.x,  leftEye.y,  eyeRadius*2, 0, eh);
+    translateRegion(map, W, H, rightEye.x, rightEye.y, eyeRadius*2, 0, eh);
+  }
+
+  // 9. Nose scale
+  const noseScale = d['nose-scale'] / 100;
+  if (Math.abs(noseScale - 1) > 0.01) {
+    scaleRegion(map, W, H, noseTip.x, noseTip.y, noseRadius, noseScale);
+  }
+
+  // 10. Nose height
+  if (d['nose-height'] !== 0) {
+    const nh = d['nose-height'] * 0.6;
+    translateRegion(map, W, H, noseTip.x, noseTip.y, noseRadius * 1.5, 0, nh);
+  }
+
+  // 11. Mouth scale
+  const mouthScale = d['mouth-scale'] / 100;
+  if (Math.abs(mouthScale - 1) > 0.01) {
+    scaleRegion(map, W, H, mouthMid.x, mouthMid.y, mouthRadius * 1.5, mouthScale);
+  }
+
+  // 12. Mouth height
+  if (d['mouth-height'] !== 0) {
+    const mh = d['mouth-height'] * 0.6;
+    translateRegion(map, W, H, mouthMid.x, mouthMid.y, mouthRadius * 2, 0, mh);
+  }
+
+  // 13. Ear scale
+  const earScale = d['ear-scale'] / 100;
+  if (Math.abs(earScale - 1) > 0.01) {
+    scaleRegion(map, W, H, leftEar.x,  faceCenter.y, earRadius, earScale);
+    scaleRegion(map, W, H, rightEar.x, faceCenter.y, earRadius, earScale);
+  }
+
+  return map;
+}
+
+// ══════════════════════════════════════════════════════
+// RENDER PIPELINE
+// ══════════════════════════════════════════════════════
+function drawBackground(ctx, W, H) {
+  switch(cfg.background) {
+    case 'cam':
+      // Draw actual camera feed
+      ctx.save();
+      if (cfg.mirrored) { ctx.translate(W,0); ctx.scale(-1,1); }
+      ctx.drawImage(video, 0, 0, W, H);
+      ctx.restore();
+      break;
+    case 'white':
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(0,0,W,H); break;
+    case 'yellow':
+      ctx.fillStyle = '#ffe600'; ctx.fillRect(0,0,W,H); break;
+    case 'cyan':
+      ctx.fillStyle = '#00ccee'; ctx.fillRect(0,0,W,H); break;
+    case 'red':
+      ctx.fillStyle = '#e8001a'; ctx.fillRect(0,0,W,H); break;
+    case 'blue':
+      ctx.fillStyle = '#003ce8'; ctx.fillRect(0,0,W,H); break;
+    case 'dots':
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(0,0,W,H);
+      for (let x=0;x<W;x+=12) for (let y=0;y<H;y+=12) {
+        ctx.fillStyle = 'rgba(0,0,0,0.12)';
+        ctx.beginPath(); ctx.arc(x,y,2,0,Math.PI*2); ctx.fill();
+      }
+      break;
+    case 'halftone':
+      ctx.fillStyle = '#fef9f0'; ctx.fillRect(0,0,W,H);
+      for (let x=0;x<W;x+=14) for (let y=0;y<H;y+=14) {
+        ctx.fillStyle = 'rgba(232,0,26,0.25)';
+        ctx.beginPath(); ctx.arc(x,y,3,0,Math.PI*2); ctx.fill();
+      }
+      break;
+  }
+}
+
+function applyEffects(ctx, W, H) {
+  if (cfg.halftone) {
+    // Overlay halftone dots based on brightness
+    const imgData = ctx.getImageData(0,0,W,H);
+    const tmpCvs = document.createElement('canvas');
+    tmpCvs.width = W; tmpCvs.height = H;
+    const tCtx2 = tmpCvs.getContext('2d');
+    const step = 8;
+    tCtx2.fillStyle = '#fff';
+    tCtx2.fillRect(0,0,W,H);
+    for (let y=0;y<H;y+=step) for (let x=0;x<W;x+=step) {
+      const i = (y*W+x)*4;
+      const bright = (imgData.data[i]+imgData.data[i+1]+imgData.data[i+2])/3/255;
+      const r = step*0.5*bright;
+      tCtx2.fillStyle = `rgb(${imgData.data[i]},${imgData.data[i+1]},${imgData.data[i+2]})`;
+      tCtx2.beginPath(); tCtx2.arc(x,y,r,0,Math.PI*2); tCtx2.fill();
+    }
+    ctx.drawImage(tmpCvs, 0, 0);
+  }
+
+  if (cfg.sketch) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.filter = 'grayscale(1) contrast(2)';
+    ctx.globalAlpha = 0.5;
+    ctx.drawImage(output, 0, 0);
+    ctx.restore();
+    ctx.filter = 'none';
+  }
+}
+
+function drawOutlineOverlay(ctx, lm, W) {
+  if (!cfg.showOutline) return;
+
+  const GROUPS = [
+    { pts:[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16], close:false, lw:3 }, // jaw
+    { pts:[17,18,19,20,21], close:false, lw:2 }, // left brow
+    { pts:[22,23,24,25,26], close:false, lw:2 }, // right brow
+    { pts:[27,28,29,30,31,32,33,34,35], close:false, lw:2 }, // nose bridge+tip
+    { pts:[31,32,33,34,35], close:false, lw:2 }, // nose bottom
+    { pts:[36,37,38,39,40,41], close:true, lw:2 }, // left eye
+    { pts:[42,43,44,45,46,47], close:true, lw:2 }, // right eye
+    { pts:[48,49,50,51,52,53,54,55,56,57,58,59], close:true, lw:2.5 }, // outer mouth
+    { pts:[60,61,62,63,64,65,66,67], close:true, lw:1.5 }, // inner mouth
+  ];
+
+  ctx.save();
+  ctx.strokeStyle = '#000';
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  GROUPS.forEach(g => {
+    ctx.lineWidth = g.lw * 1.5;
+    ctx.beginPath();
+    g.pts.forEach((idx, i) => {
+      if (idx >= lm.length) return;
+      const x = cfg.mirrored ? W - lm[idx].x : lm[idx].x;
+      const y = lm[idx].y;
+      i === 0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
+    });
+    if (g.close) ctx.closePath();
+    ctx.stroke();
+  });
+
+  ctx.restore();
+}
+
+// ══════════════════════════════════════════════════════
+// MAIN RENDER LOOP
+// ══════════════════════════════════════════════════════
+let firstResult = true;
+
+async function renderLoop() {
+  requestAnimationFrame(renderLoop);
+
+  // FPS
+  perf.frames++;
+  const now = performance.now();
+  if (now - perf.last >= 1000) {
+    perf.fps = perf.frames; perf.frames = 0; perf.last = now;
+    document.getElementById('sv-fps').textContent = perf.fps;
+  }
+
+  if (video.readyState < 2) return;
+
+  const W = scratch.width, H = scratch.height;
+
+  // Draw raw frame to scratch (mirrored)
+  sCtx.save();
+  sCtx.translate(W, 0); sCtx.scale(-1, 1);
+  sCtx.drawImage(video, 0, 0, W, H);
+  sCtx.restore();
+
+  // Detect faces every 3 frames
+  detFrame++;
+  if (detFrame % 3 === 0) {
+    lastDet = await faceapi
+      .detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({ scoreThreshold: 0.4 }))
+      .withFaceLandmarks(true);
+  }
+
+  // ── Compose output ──────────────────────────────
+  if (!lastDet) {
+    // No face: just draw background + camera
+    drawBackground(oCtx, W, H);
+    document.getElementById('no-face-bubble').classList.add('show');
+    document.getElementById('badge-face').classList.remove('on');
+    document.getElementById('badge-face-txt').textContent = 'No Face';
+    return;
+  }
+
+  document.getElementById('no-face-bubble').classList.remove('show');
+
+  if (firstResult) {
+    firstResult = false;
+    document.getElementById('loading').classList.add('gone');
+    document.getElementById('badge-cam').classList.add('on');
+    document.getElementById('badge-cam-txt').textContent = 'Live';
+  }
+
+  document.getElementById('badge-face').classList.add('on');
+  document.getElementById('badge-face-txt').textContent = 'Detected';
+
+  const lm = lastDet.landmarks.positions;
+  const box = lastDet.detection.box;
+  const conf = lastDet.detection.score;
+
+  // Update stats
+  document.getElementById('sv-conf').textContent = `${Math.round(conf*100)}%`;
+  document.getElementById('sv-fw').textContent = `${Math.round(box.width)}px`;
+  document.getElementById('sv-fh').textContent = `${Math.round(box.height)}px`;
+  const eyeW = Math.abs(lm[39].x - lm[36].x);
+  const mouthW = Math.abs(lm[54].x - lm[48].x);
+  document.getElementById('sv-ew').textContent = `${Math.round(eyeW)}px`;
+  document.getElementById('sv-mw').textContent = `${Math.round(mouthW)}px`;
+
+  // ── DRAW BACKGROUND ──────────────────────────────
+  drawBackground(oCtx, W, H);
+
+  // ── BUILD WARP MAP ────────────────────────────────
+  const mirroredLm = lm.map(p => ({ x: W - p.x, y: p.y }));
+  const warpLm = cfg.mirrored ? mirroredLm : lm;
+  const warpMap = buildWarpMap(warpLm, W, H);
+
+  // ── APPLY WARP to scratch frame ───────────────────
+  const srcData = sCtx.getImageData(0, 0, W, H);
+  const warpedData = applyWarpMesh(srcData, W, H, warpMap);
+
+  // Create temp canvas with warped image
+  const tmpCvs = document.createElement('canvas');
+  tmpCvs.width = W; tmpCvs.height = H;
+  const tmpCtx = tmpCvs.getContext('2d');
+  tmpCtx.putImageData(warpedData, 0, 0);
+
+  if (cfg.background === 'cam') {
+    // Blend warped over background
+    oCtx.globalAlpha = 1;
+    oCtx.drawImage(tmpCvs, 0, 0);
+  } else {
+    // Draw only face area from warped
+    oCtx.drawImage(tmpCvs, 0, 0);
+  }
+
+  // ── COLOR / GRAYSCALE ────────────────────────────
+  if (!cfg.showColor) {
+    const imgData = oCtx.getImageData(0,0,W,H);
+    const d2 = imgData.data;
+    for (let i=0;i<d2.length;i+=4) {
+      const g = 0.299*d2[i] + 0.587*d2[i+1] + 0.114*d2[i+2];
+      d2[i]=d2[i+1]=d2[i+2]=g;
+    }
+    oCtx.putImageData(imgData,0,0);
+  }
+
+  // ── EFFECTS ───────────────────────────────────────
+  applyEffects(oCtx, W, H);
+
+  // ── OUTLINE OVERLAY ───────────────────────────────
+  drawOutlineOverlay(oCtx, lm, W);
+
+  // ── COMIC BORDER ─────────────────────────────────
+  if (cfg.comic) {
+    oCtx.save();
+    // Bold ink border
+    oCtx.strokeStyle = '#000';
+    oCtx.lineWidth = 6;
+    oCtx.strokeRect(3, 3, W-6, H-6);
+    // Speed lines from center
+    const cx = W/2, cy = H/2;
+    for (let a=0; a<Math.PI*2; a+=Math.PI/12) {
+      const len = Math.max(W,H) * 0.8;
+      oCtx.strokeStyle = `rgba(0,0,0,${0.04 + 0.03*Math.random()})`;
+      oCtx.lineWidth = 1 + Math.random()*2;
+      oCtx.beginPath();
+      oCtx.moveTo(cx + Math.cos(a)*60, cy + Math.sin(a)*60);
+      oCtx.lineTo(cx + Math.cos(a)*len, cy + Math.sin(a)*len);
+      oCtx.stroke();
+    }
+    oCtx.restore();
+  }
+
+  // ── UPDATE THUMBNAIL ──────────────────────────────
+  tCtx.drawImage(output, 0, 0, thumbCvs.width, thumbCvs.height);
+}
+
+// ══════════════════════════════════════════════════════
+// EXPORT
+// ══════════════════════════════════════════════════════
+let savedFrame = null;
+
+document.getElementById('btn-snap').addEventListener('click', () => {
+  savedFrame = document.createElement('canvas');
+  savedFrame.width = output.width; savedFrame.height = output.height;
+  savedFrame.getContext('2d').drawImage(output, 0, 0);
+  // Show in preview
+  tCtx.drawImage(savedFrame, 0, 0, thumbCvs.width, thumbCvs.height);
+  document.getElementById('btn-snap').textContent = '✅ Captured!';
+  setTimeout(() => document.getElementById('btn-snap').textContent = '📷 Capture Caricature', 1500);
+});
+
+document.getElementById('btn-save').addEventListener('click', () => {
+  const src = savedFrame || output;
+  src.toBlob(blob => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `toonify_${Date.now()}.png`;
+    a.click();
+  });
+});
+
+document.getElementById('btn-poster').addEventListener('click', () => {
+  // A4 at 150dpi = 1240×1754
+  const poster = document.createElement('canvas');
+  poster.width = 1240; poster.height = 1754;
+  const pCtx = poster.getContext('2d');
+
+  // Yellow bg
+  pCtx.fillStyle = '#ffe600';
+  pCtx.fillRect(0,0,1240,1754);
+
+  // Ben-Day dots
+  for (let x=0;x<1240;x+=16) for (let y=0;y<1754;y+=16) {
+    pCtx.fillStyle = 'rgba(0,0,0,0.06)';
+    pCtx.beginPath(); pCtx.arc(x,y,2.5,0,Math.PI*2); pCtx.fill();
+  }
+
+  // Title
+  pCtx.font = 'bold 100px "Lilita One", cursive';
+  pCtx.fillStyle = '#e8001a';
+  pCtx.textAlign = 'center';
+  pCtx.fillText('TOONIFY!', 620, 120);
+
+  // Thick border
+  pCtx.strokeStyle = '#000';
+  pCtx.lineWidth = 20;
+  pCtx.strokeRect(10, 10, 1220, 1734);
+  pCtx.lineWidth = 6;
+  pCtx.strokeRect(30, 30, 1180, 1694);
+
+  // Caricature image centered
+  const src = savedFrame || output;
+  const maxW = 1100, maxH = 1400;
+  const scale = Math.min(maxW/src.width, maxH/src.height);
+  const dw = src.width * scale, dh = src.height * scale;
+  pCtx.drawImage(src, (1240-dw)/2, 150, dw, dh);
+
+  // Subtitle
+  pCtx.font = 'bold 50px "Lilita One", cursive';
+  pCtx.fillStyle = '#000';
+  pCtx.fillText('AI CARICATURE STUDIO', 620, dh + 220);
+
+  poster.toBlob(blob => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `toonify_poster_${Date.now()}.png`;
+    a.click();
+  });
+});
+
+// ══════════════════════════════════════════════════════
+// BOOT
+// ══════════════════════════════════════════════════════
+window.addEventListener('load', async () => {
+  try {
+    await initFaceApi();
+    await startCamera();
+    requestAnimationFrame(renderLoop);
+  } catch(err) {
+    document.getElementById('loading').innerHTML = `
+      <div style="font-family:'Lilita One',cursive;font-size:2rem;color:#ffe600;letter-spacing:0.06em">OOPS!</div>
+      <div style="font-weight:700;font-size:0.65rem;color:rgba(255,255,255,0.4);letter-spacing:0.14em;margin-top:0.5rem">${err.message}</div>
+      <div style="font-size:0.58rem;color:#444;margin-top:0.4rem">Allow camera access and reload</div>`;
+  }
+});
+</script>
+</body>
+</html>
